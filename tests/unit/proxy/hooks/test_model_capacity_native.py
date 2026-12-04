@@ -2491,3 +2491,19 @@ async def test_a_touch_that_fails_tells_rust_whether_the_registry_was_unavailabl
     answered: Final = await host.touched(pending["ok"])  # pyright: ignore[reportArgumentType]  # the pending answer of a deferred touch
     raised: Final = answered["raised"]
     assert (raised["kind"], raised["message"]) == (kind, message), answered  # pyright: ignore[reportIndexIssue]  # the raised answer of a host call
+
+
+async def test_capacity_host_group_reads_the_cached_group_info() -> None:
+    handler = build_native_dynamic_rate_limiter(DualCache())
+    router: Final = _router(("gpt", None, 100))
+    handler.update_variables(llm_router=router)
+    group_info_cache: Final = router.registry()._router._cached_get_model_group_info  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # the LRU behind the registry's cached_info
+
+    first: Final = handler.delegate.group({"model": "gpt"})
+    payload: Final = first["ok"]  # pyright: ignore[reportTypedDictNotRequired]  # the host call's ok payload
+    assert set(payload) == {"tpm", "rpm", "input_cost_per_token", "output_cost_per_token"}
+    assert (payload["tpm"], payload["rpm"]) == (None, 100)
+    hits_before: Final = group_info_cache.cache_info().hits
+
+    assert handler.delegate.group({"model": "gpt"}) == first
+    assert group_info_cache.cache_info().hits == hits_before + 1

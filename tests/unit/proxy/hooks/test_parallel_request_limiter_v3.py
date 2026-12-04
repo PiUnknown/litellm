@@ -33,6 +33,7 @@ from litellm.proxy.hooks.parallel_request_limiter_v3 import (
     _mcp_scope,  # pyright: ignore[reportPrivateUsage]  # the MCP entry point's own scope
     _request_stash,
     current_time,
+    dynamic_rate_limiter_covers,
     enforce_mcp_server_rate_limits,
     estimate_precise_input_tokens,
     fallback_target_allowed,
@@ -2615,3 +2616,24 @@ async def test_success_tpm_accounting_ignores_a_client_supplied_model_group_with
 
     assert _tokens(handler, "model_per_key", f"{auth.api_key}:primary") - admitted == 150 - stash.reserved_tokens
     assert _tokens(handler, "model_per_key", f"{auth.api_key}:uncapped") == 0
+
+
+def test_dynamic_rate_limiter_covers_reads_the_cached_group_info(monkeypatch: pytest.MonkeyPatch) -> None:
+    from litellm.proxy import proxy_server
+
+    router: Final = Router(
+        model_list=[
+            {
+                "model_name": "capped",
+                "litellm_params": {"model": "gpt-3.5-turbo", "api_key": "fake", "tpm": 100, "rpm": 10},
+            }
+        ],
+    )
+    monkeypatch.setattr(proxy_server, "llm_router", router)
+    monkeypatch.setattr(litellm, "callbacks", ["dynamic_rate_limiter_v3"])
+    group_info_cache: Final = router.registry()._router._cached_get_model_group_info  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # the LRU behind the registry's cached_info
+    assert dynamic_rate_limiter_covers("capped") is True
+    hits_before: Final = group_info_cache.cache_info().hits
+
+    assert dynamic_rate_limiter_covers("capped") is True
+    assert group_info_cache.cache_info().hits == hits_before + 1

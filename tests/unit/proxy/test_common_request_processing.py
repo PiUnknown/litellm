@@ -18007,6 +18007,30 @@ class _InputOnlyMasker(CustomGuardrail):
         return {**data, "input": [{"role": "user", "content": "contact <EMAIL>"}]}
 
 
+def test_per_token_prices_reads_the_cached_group_info() -> None:
+    from litellm.proxy.common_request_processing import _per_token_prices
+
+    router: Final = Router(
+        model_list=[
+            {
+                "model_name": "priced",
+                "litellm_params": {
+                    "model": "gpt-4o",
+                    "api_key": "fake",
+                    "input_cost_per_token": 3e-06,
+                    "output_cost_per_token": 1.5e-05,
+                },
+            }
+        ],
+    )
+    group_info_cache: Final = router.registry()._router._cached_get_model_group_info  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # the LRU behind the registry's cached_info
+    assert _per_token_prices(router, "priced") == (3e-06, 1.5e-05)
+    hits_before: Final = group_info_cache.cache_info().hits
+
+    assert _per_token_prices(router, "priced") == (3e-06, 1.5e-05)
+    assert group_info_cache.cache_info().hits == hits_before + 1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "masker",

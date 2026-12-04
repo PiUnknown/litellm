@@ -60,6 +60,7 @@ from litellm.proxy.auth.auth_checks import (
     get_org_object,
     get_user_object,
     is_model_cost_zero,
+    model_has_no_cost_mapping,
     virtual_key_soft_budget_check,
 )
 from litellm.proxy.utils import CallInfo, InternalUsageCache, ProxyLogging
@@ -2229,6 +2230,29 @@ def test_is_model_cost_zero_judges_an_alias_chain_by_the_deployment_its_entry_ro
 
     assert verdicts == expected
     assert {name: is_model_cost_zero(model=name, llm_router=router) for name in order} == expected
+
+
+def test_model_has_no_cost_mapping_reads_the_cached_group_info() -> None:
+    router: Final = litellm.Router(
+        model_list=[
+            {
+                "model_name": "paid-gpt",
+                "litellm_params": {
+                    "model": "gpt-4o",
+                    "api_key": "fake",
+                    "input_cost_per_token": 3e-06,
+                    "output_cost_per_token": 1.5e-05,
+                },
+            }
+        ],
+    )
+    group_info_cache: Final = router.registry()._router._cached_get_model_group_info  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # the LRU behind the registry's cached_info
+    _ = model_has_no_cost_mapping(model="paid-gpt", llm_router=router)
+    hits_before: Final = group_info_cache.cache_info().hits
+
+    _ = model_has_no_cost_mapping(model="paid-gpt", llm_router=router)
+
+    assert group_info_cache.cache_info().hits == hits_before + 1
 
 
 MCP_DISCOVERY_REST_ROUTES = [

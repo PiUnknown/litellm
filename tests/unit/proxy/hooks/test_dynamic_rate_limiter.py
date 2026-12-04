@@ -279,6 +279,42 @@ async def test_available_tpm(num_projects, dynamic_rate_limit_handler):
 
     assert availability == expected_availability
 
+
+@pytest.mark.usefixtures(
+    "_pr4_dynamic_rate_limit_env",
+    "_vcr_outcome_gate",
+    "isolate_litellm_state",
+    "setup_and_teardown",
+)
+@pytest.mark.asyncio
+async def test_check_available_usage_reads_the_cached_group_info(
+    dynamic_rate_limit_handler: DynamicRateLimitHandler,
+) -> None:
+    llm_router = Router(
+        model_list=[
+            {
+                "model_name": "gpt-3.5-turbo-group",
+                "litellm_params": {
+                    "model": "gpt-3.5-turbo",
+                    "api_key": "my-key",
+                    "api_base": "my-base",
+                    "tpm": 100,
+                },
+            }
+        ]
+    )
+    dynamic_rate_limit_handler.update_variables(llm_router=llm_router)
+    group_info_cache = llm_router.registry()._router._cached_get_model_group_info  # pyright: ignore[reportAttributeAccessIssue, reportPrivateUsage]  # the LRU behind the registry's cached_info
+
+    first, *_ = await dynamic_rate_limit_handler.check_available_usage(model="gpt-3.5-turbo-group")
+    assert first is not None
+    hits_before = group_info_cache.cache_info().hits
+
+    second, *_ = await dynamic_rate_limit_handler.check_available_usage(model="gpt-3.5-turbo-group")
+    assert second == first
+    assert group_info_cache.cache_info().hits == hits_before + 1
+
+
 @pytest.mark.usefixtures(
     "_pr4_dynamic_rate_limit_env",
     "_vcr_outcome_gate",

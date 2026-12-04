@@ -171,6 +171,41 @@ def test_cached_group_info_follows_a_deployment_added_later(make_core: MakeCore)
     assert (before.tpm, after.tpm) == (1100, 1101)
 
 
+def test_repeated_cached_group_info_lookups_reuse_one_metadata_object(make_core: MakeCore) -> None:
+    registry = _usage_core(make_core).registry()
+    first: Final = registry.group("gpt", field="cached_info")
+
+    assert first is not None
+    assert registry.group("gpt", field="cached_info") is first
+    assert registry.group("gpt", field="cached_info") is first
+
+
+def test_cached_group_info_is_rebuilt_after_a_deployment_is_deleted(make_core: MakeCore) -> None:
+    core = _usage_core(make_core)
+    before: Final = core.registry().group("gpt", field="cached_info")
+    assert before is not None
+    assert (before.tpm, before.rpm) == (1100, 15)
+
+    core.apply(ChangeSet(delete=["a"]))
+
+    after: Final = core.registry().group("gpt", field="cached_info")
+    assert after is not None
+    assert (after.tpm, after.rpm) == (1000, 5)
+
+
+def test_cached_group_info_is_rebuilt_after_an_alias_change(make_core: MakeCore) -> None:
+    core = _usage_core(make_core)
+    before: Final = core.registry().group("al", field="cached_info")
+    assert before is not None
+    assert before.tpm == 1100
+
+    core.apply(ChangeSet(settings={"model_group_alias": {"al": "io"}}))
+
+    after: Final = core.registry().group("al", field="cached_info")
+    assert after is not None
+    assert (after.itpm, after.otpm, after.tpm) == (300, 40, None)
+
+
 def test_an_unknown_group_field_raises(make_core: MakeCore) -> None:
     with pytest.raises(ValueError, match="unknown group field 'bogus'"):
         _usage_core(make_core).registry().group("gpt", field="bogus")  # pyright: ignore[reportCallIssue, reportArgumentType]  # an invalid field on purpose
